@@ -35,7 +35,8 @@ DEFAULT_IMAGE = DATA_ROOT / "screw" / "test" / "good" / "000.png"
 
 
 def summarize_latency(times_ms: list[float]) -> dict[str, float]:
-    """Retourne la médiane, ainsi que 3 persentiles (5, 95 et 99) et "ValueError" si la liste est vide"""
+    """Retourne la médiane, ainsi que 3 persentiles (5, 95 et 99)
+    et "ValueError" si la liste est vide"""
     if len(times_ms) == 0:
         raise ValueError("times_ms is empty: no measurement to summarize")
     p5_ms = float(np.percentile(times_ms, 5))
@@ -80,13 +81,35 @@ def make_onnxruntime_runner(
         model_path, providers=["CPUExecutionProvider"], sess_options=options
     )
     input_name = session.get_inputs()[0].name
-    return lambda: session.run(
-        ["pred_score", "pred_label", "anomaly_map", "pred_mask"], {input_name: input_array}
-    )
+    return lambda: session.run(["pred_score", "anomaly_map"], {input_name: input_array})
+
+
+def make_openvino_runner(
+    model_path: Path, input_array: np.ndarray, n_threads: int
+) -> Callable[[], object]:
+    import openvino as ov
+    import openvino.properties as props
+    import openvino.properties.hint as hints
+
+    core = ov.Core()
+    config = {
+        props.inference_num_threads(): n_threads,
+        hints.performance_mode(): hints.PerformanceMode.LATENCY,
+    }
+    compiled = core.compile_model(model_path, "CPU", config)
+    request = compiled.create_infer_request()
+    score_port = compiled.output("pred_score")
+    map_port = compiled.output("anomaly_map")
+
+    def run():
+        results = request.infer(input_array)  # un dictionnaire : port vers tableau
+        return [results[score_port], results[map_port]]  # même format qu'ORT : [score, carte]
+
+    return run
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="CPU Latency with three differents motors.")
+    parser = argparse.ArgumentParser(description="CPU Latency with three different engines.")
     parser.add_argument(
         "--n-warmup",
         type=int,
@@ -103,15 +126,23 @@ def main():
     args = parse_args()
     input_array = preprocess(Image.open(args.image), size=IMAGE_SIZE)
     input_array = np.ascontiguousarray(input_array)
-    runner = make_onnxruntime_runner(
+
+    runner_ort = make_onnxruntime_runner(
+        model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
+    )
+    runner_vino = make_openvino_runner(
         model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
     )
 
-    outputs = runner()  # contrôle : le score est-il le bon ?
-    print(outputs[0])  # pred_score de cette image
+    outputs_ort = runner_ort()
+    print(f"runner_ort:{outputs_ort[0]}")
+    outputs_vino = runner_vino()
+    print(f"runner_vino:{outputs_vino[0]}")
 
-    times = time_runs(runner, n_warmup=args.n_warmup, n_runs=args.n_runs)
-    print(summarize_latency(times))
+    times_ort = time_runs(runner_ort, n_warmup=args.n_warmup, n_runs=args.n_runs)
+    print("ORT:\n", summarize_latency(times_ort), sep="")
+    times_vino = time_runs(runner_vino, n_warmup=args.n_warmup, n_runs=args.n_runs)
+    print("OpenVINO:\n", summarize_latency(times_vino), sep="")
 
 
 if __name__ == "__main__":
