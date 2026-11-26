@@ -28,14 +28,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from inspection.config import DATA_ROOT, IMAGE_SIZE, MODEL_PATH
+from inspection.config import CATEGORIES, DATA_ROOT, IMAGE_SIZE, MODEL_PATH, MODELS
 from inspection.inference import preprocess
 
 DEFAULT_IMAGE = DATA_ROOT / "screw" / "test" / "good" / "000.png"
 
 
 def summarize_latency(times_ms: list[float]) -> dict[str, float]:
-    """Retourne la médiane, ainsi que 3 persentiles (5, 95 et 99)
+    """Retourne la médiane, ainsi que 3 percentiles (5, 95 et 99)
     et "ValueError" si la liste est vide"""
     if len(times_ms) == 0:
         raise ValueError("times_ms is empty: no measurement to summarize")
@@ -108,6 +108,39 @@ def make_openvino_runner(
     return run
 
 
+def make_pytorch_runner(
+    input_array: np.ndarray, n_threads: int, model_name: str, category: str, seed: int
+) -> Callable[[], object]:
+    import torch
+    from anomalib.data import MVTecAD
+    from anomalib.engine import Engine
+    from lightning import seed_everything
+
+    from inspection.evaluate import build_model
+
+    # 1. Entraîner, comme dans export.py (environ 1 min, hors chronomètre)
+    seed_everything(seed)
+    datamodule = MVTecAD(root=DATA_ROOT, category=category, num_workers=0)
+    model = build_model(model_name)
+    Engine().fit(model=model, datamodule=datamodule)
+
+    # 2. Préparer pour l'inférence CPU
+    torch.set_num_threads(n_threads)
+    model = model.to("cpu")
+    model.eval()
+    input_tensor = torch.from_numpy(input_array)
+
+    def run():
+        with torch.inference_mode():
+            output = model(input_tensor)
+        return [output.pred_score, output.anomaly_map]
+
+    return run
+
+
+ENGINES = ["ort", "openvino", "pytorch"]
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="CPU Latency with three different engines.")
     parser.add_argument(
@@ -116,9 +149,25 @@ def parse_args():
         default=5,
         help="Number of warmup call before taking the run times",
     )
+    parser.add_argument(
+        "--engines",
+        nargs="+",
+        choices=ENGINES,
+        default=ENGINES,
+    )
     parser.add_argument("--n-runs", type=int, default=100, help="Number of runs that are mesured")
     parser.add_argument("--threads", type=int, default=8, help="Number of threads")
     parser.add_argument("--image", type=Path, default=DEFAULT_IMAGE)
+    parser.add_argument(
+        "--model",
+        choices=MODELS,
+        default="patchcore",
+        help="Name of the model to benchmark. (models/model.onnx est le patchcore/screw/42)",
+    )
+    parser.add_argument(
+        "--category", choices=CATEGORIES, default="screw", help="MVTec AD category to benchmark on."
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility.")
     return parser.parse_args()
 
 
@@ -127,22 +176,36 @@ def main():
     input_array = preprocess(Image.open(args.image), size=IMAGE_SIZE)
     input_array = np.ascontiguousarray(input_array)
 
-    runner_ort = make_onnxruntime_runner(
-        model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
-    )
-    runner_vino = make_openvino_runner(
-        model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
-    )
+    def create_runner(name):
+        match name:
+            case "ort":
+                return make_onnxruntime_runner(
+                    model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
+                )
+            case "openvino":
+                return make_openvino_runner(
+                    model_path=MODEL_PATH, input_array=input_array, n_threads=args.threads
+                )
+            case "pytorch":
+                return make_pytorch_runner(
+                    input_array=input_array,
+                    n_threads=args.threads,
+                    model_name=args.model,
+                    category=args.category,
+                    seed=args.seed,
+                )
+            case _:
+                raise ValueError(f"Unknown engine: {name}")
 
-    outputs_ort = runner_ort()
-    print(f"runner_ort:{outputs_ort[0]}")
-    outputs_vino = runner_vino()
-    print(f"runner_vino:{outputs_vino[0]}")
+    def benchmark(runner: Callable[[], object], engine):
+        outputs = runner()
+        print(f"{engine}:{outputs[0]}")
+        times = time_runs(runner, n_warmup=args.n_warmup, n_runs=args.n_runs)
+        print(f"{engine}:", summarize_latency(times))
 
-    times_ort = time_runs(runner_ort, n_warmup=args.n_warmup, n_runs=args.n_runs)
-    print("ORT:\n", summarize_latency(times_ort), sep="")
-    times_vino = time_runs(runner_vino, n_warmup=args.n_warmup, n_runs=args.n_runs)
-    print("OpenVINO:\n", summarize_latency(times_vino), sep="")
+    for engine in args.engines:
+        runner = create_runner(engine)
+        benchmark(runner, engine)
 
 
 if __name__ == "__main__":
