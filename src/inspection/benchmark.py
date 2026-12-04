@@ -1,23 +1,18 @@
-"""CPU latency benchmark: PyTorch vs ONNX Runtime vs OpenVINO.
+"""CPU latency benchmark: PyTorch vs ONNX Runtime vs OpenVINO, batch size 1.
 
-À ÉCRIRE (semaine 2). Consignes :
+The input is preprocessed once and fed to every engine, so engines are compared on the same
+array. Each engine call is timed separately with time.perf_counter after warmup calls; the
+summary gives p5, median, p95 and p99 in milliseconds, and each engine's score is printed to
+check that all engines compute the same thing. Preprocessing (PNG decode + resize +
+normalize) is timed on its own. Model loading, session creation and the PyTorch training are
+excluded from the timings.
 
-Objectif : mesurer le temps d'inférence par image (taille de lot 1, sur CPU) pour
-chaque moteur, et écrire un tableau dans reports/latency.md.
+Engines are measured in the same process because run-to-run machine drift (~6%) is as large
+as the gaps being measured. Results and setup are in reports/latency.md.
 
-Une mesure de latence sérieuse :
-- fait quelques exécutions "à vide" avant de mesurer (échauffement) ;
-- répète la mesure (au moins 100 fois) ;
-- rapporte la médiane ET le 95e percentile, pas seulement la moyenne ;
-- indique la machine (modèle de CPU) et ce qui est inclus dans le temps mesuré
-  (le prétraitement de l'image est-il compté ?).
-
-Indice : time.perf_counter() pour chronométrer.
-
-Questions à pouvoir expliquer ensuite :
-- Pourquoi le 95e percentile compte-t-il plus que la moyenne pour une ligne de
-  production ?
-- Pourquoi la première inférence est-elle beaucoup plus lente que les suivantes ?
+Usage:
+    python -m inspection.benchmark --n-runs 1000 --threads 8
+    python -m inspection.benchmark --engines ort openvino --n-runs 100
 """
 
 import argparse
