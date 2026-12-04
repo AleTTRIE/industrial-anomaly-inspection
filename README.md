@@ -97,7 +97,15 @@ Recall vs false-reject rate for PatchCore on screw (seed 42), one point per thre
 
 ## CPU latency
 
-<!-- TODO(week 2): median / p95 ms per image, PyTorch vs ONNX Runtime vs OpenVINO, CPU model -->
+PatchCore on screw, batch size 1, Intel Core i7-10700F (8 cores), 8 threads, 1000 timed runs after warmup. Engine time covers the full graph (backbone, nearest-neighbour search, score and anomaly map); preprocessing (PNG decode + resize + normalize) is timed separately: 54 ms median.
+
+| Engine | Median (ms) | p95 (ms) | Speed-up vs PyTorch (median) | Total with preprocessing (ms) |
+|---|---|---|---|---|
+| PyTorch | 631 | 674 | 1.00 | 685 |
+| ONNX Runtime | 428 | 466 | 1.47 | 482 |
+| OpenVINO | 339 | 434 | 1.86 | 393 |
+
+OpenVINO is the fastest at the median and at p95, but the least regular (p95 is 1.28× its median), and at p99 it ties with ONNX Runtime. ONNX Runtime is faster than PyTorch mainly because it optimises the graph once at load time: it precomputes the memory-bank norms and folds batch norm into the convolutions. Full results (both passes, p5/p99, versions, limitations) in [reports/latency.md](reports/latency.md).
 
 ## Limitations
 
