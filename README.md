@@ -89,6 +89,12 @@ To reproduce (scores are cached in `results/scores/` after the first run, which 
 python -m inspection.evaluate --model patchcore --category screw --cost-fn 100 --defect-rate 0.01
 The summary over the splits goes to reports/, the final threshold to models/threshold.json.
 
+Recall vs false-reject rate for PatchCore on screw (seed 42), one point per threshold. This is the ROC curve: its area (0.9617) equals the image AUROC.
+
+![Recall vs false-reject-rate curve, PatchCore screw](reports/patchcore_screw_s42_recall_frr.png)
+
+64% of defects are caught without rejecting a single good part. The chosen threshold (32.20) sits at the end of the steep rise: beyond it, one more point of false rejects buys about one point of recall or less, which is no longer worth it with a 1% defect rate and a 100:1 cost ratio. Curve and threshold both use all 160 test images, so this point is optimistic; the held-out figures are in the table above.
+
 ## CPU latency
 
 <!-- TODO(week 2): median / p95 ms per image, PyTorch vs ONNX Runtime vs OpenVINO, CPU model -->

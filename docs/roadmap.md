@@ -9,8 +9,8 @@
 
 ## Week 2: industrial angle
 - [x] Hold-out split for threshold selection (no leak from the test set)
-- [ ] Recall vs false-reject-rate curve, cost-based threshold, sensitivity to cost_fn/cost_fp
-- [ ] Latency benchmark: PyTorch vs ONNX Runtime vs OpenVINO (median, p95, CPU model)
+- [x] Recall vs false-reject-rate curve, cost-based threshold, sensitivity to cost_fn/cost_fp
+- [x] Latency benchmark: PyTorch vs ONNX Runtime vs OpenVINO (median, p95, CPU model)
 - [ ] Heatmap figures: good detections and failure cases
 - [ ] Put the GitHub link back on the CV once the README is clean
 
