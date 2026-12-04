@@ -749,3 +749,43 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 - pourquoi le gain d'OpenVINO sur ORT varie-t-il entre 1.13 et 1.26 d'une session à l'autre ? (test contrôlé : un cœur occupé par `python -c "while True: pass"`)
 - optimiser le preprocess (cv2.resize sur les 3 canaux) sans changer le score ?
 - torch.compile : nécessite MSVC (cl.exe) sous Windows.
+
+
+
+
+
+# Séance 9 : 4 décembre 2026, courbe recall/FRR
+
+## La courbe
+- Ce que c'est :
+  (Qu'est-ce que la courbe recall en fonction du FRR ?)
+  Chaque seuil candidat donne un point (FRR, recall). `operating_points` calculait déjà tous ces points pour le choix du seuil, il suffisait de les tracer. Recall = taux de vrais positifs, FRR = taux de faux positifs : c'est donc la courbe ROC, et son aire est l'AUROC.
+- Pourquoi l'import de matplotlib dans `main()` :
+  (Pourquoi pas en haut du fichier ?)
+  matplotlib est dans l'extra `train`, mais la CI n'installe que `serve,dev`. Les tests importent `curve.py` : avec l'import en haut, ils planteraient sur la CI.
+
+## Mes prédictions
+  | # | Question | Prédiction | Mesure |
+  |---|---|---|---|
+  | 1 | aire | 0.96, la même mesure que l'AUROC | **0.96167**, exactement l'`image_AUROC` d'anomalib : juste |
+  | 2 | forme | montée lente après FRR = 0 | trois phases (voir plus bas) : en partie juste |
+  | 3 | seuil 32.20 | il faut payer 20 % de FRR pour passer de 0.857 à 0.987 de recall, donc avant le coude | au coude, à la fin de la montée rapide : juste |
+
+- La forme :
+  (Que montre la courbe ?)
+  Trois phases. D'abord un saut vertical à recall 0.64 à FRR = 0 : 76 défauts sur 119 ont un score plus haut que toutes les bonnes vis. Ensuite une montée rapide jusqu'à 0.86 pour seulement 7 points de FRR. Enfin une montée lente, avec un plateau entre FRR 0.07 et 0.17. Ma prédiction parlait de l'après-0 : la montée rapide existe quand même, ça ne devient lent qu'après le seuil.
+
+## Le bug du tri
+  (Pourquoi trier sur FRR seul était faux ?)
+  Plusieurs seuils donnent le même FRR avec des recalls différents. `sorted` garde l'ordre d'origine (seuils croissants), donc à FRR égal les recalls étaient décroissants : la courbe faisait des allers-retours verticaux et les trapèzes prenaient le mauvais recall. Sur `[1, 2, 3, 4]` avec labels `[0, 1, 0, 1]`, j'obtenais 0.625 au lieu de 0.75, et sur screw une aire fausse. Correction : trier sur `(FRR, recall)`, pour que les deux axes montent ensemble. Le test du cas mélangé et le test « la courbe ne redescend jamais » attrapent ce bug.
+
+## Pourquoi le seuil est à cet endroit
+  (Pourquoi le coût choisi place-t-il le seuil au coude ?)
+  Avec 1 % de défauts et un coût de 100 contre 1 : un point de FRR coûte 0.99 × 1 ≈ 1, un point de recall rapporte 0.01 × 100 = 1. On baisse le seuil tant qu'un point de FRR achète plus d'un point de recall. Juste après 32.20, il faut 12 points de FRR pour 11 points de recall : la pente passe sous 1, on s'arrête. Le coût de la séance 5 se lit directement sur la courbe.
+- La limite :
+  (Le point vert est-il fiable ?)
+  Non, il est optimiste : la courbe et le seuil viennent tous les deux des 160 images. Sur le split de test, c'était recall 0.875 et FRR 14 %.
+
+## Questions ouvertes
+- les 43 défauts qui ne passent pas au-dessus de toutes les bonnes vis : quels types de défauts ? (les heatmaps vont aider)
+- la courbe varie-t-elle beaucoup avec la seed ? (une courbe par seed sur le même graphique)
