@@ -10,7 +10,7 @@ Info sup -> la carte d'anomalie : la grille des distances localise le défaut, e
 - pourquoi l'AUROC ne suffit pas pour la production ;
 Le modèle utilisé donne un score pour chaque image, et pour chaque seuil possible, on regarde deux valeurs : le rappel (part des défauts détectés) et le taux de faux rejets (bonnes pièces vu comme défectueuses). La coube ROC compare ces deux valeurs pour chaque seuil et AUROC nous donne l'aire sous cette courbe. Elle se lit simplement : c'est la probabilité qu'une image défectueuse tirée au hasard ait un score plus élevé qu'une image bonne tirée au hasard. 0,5 correspond au hasard, 1 à un classement parfait.
 Mais elle ne nous dit pas quel seuil choisir en production (car elle résume tous les seuils).
-Un AUROC de 0.99 peut paraitre un super bon résultat mais il ne prend pas en compte le déséquilibre du problème. (Ex: 100k pièces, 0.1% défectueux, si on rejette simplement 2%, ca fait environ 2k pièces bonnes, ce qui est énorme, même si les 100 pièces défectueuses sont dans ces 2%).
+Un AUROC de 0.99 peut paraitre un super bon résultat mais il ne prend pas en compte le déséquilibre du problème. (Ex: 100k pièces, 0.1% défectueux, si on rejette simplement 2%, ça fait environ 2k pièces bonnes, ce qui est énorme, même si les 100 pièces défectueuses sont dans ces 2%).
 Il ne prend pas en compte la différence d'impacte entre les erreurs. Une mauvaise pièce jugée bonne est envoyé chez le client, alors qu'une bonne pièce jugé défectueuse qui est vérifié manuelle est moins couteux. 
 
 
@@ -54,7 +54,7 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 
 - Les workers sous Windows :
   (Pourquoi 8 workers ont fait planter la RAM ? Pourquoi num_workers=0 est le bon choix ici ? Dans quel cas j'en remettrais ?)
-  Un worker sous Windows est assez couteux car il lance un Python neuf et vide par workers, qui doivent chacun réexecuter pour rattraper le processus principal, ca implique également les importations qui sont TRES lourd. Ce qui explique pourquoi ca plante.
+  Un worker sous Windows est assez couteux car il lance un Python neuf et vide par workers, qui doivent chacun réexecuter pour rattraper le processus principal, ça implique également les importations qui sont TRES lourd. Ce qui explique pourquoi ça plante.
   La raison du "num_workers=0" est donc juste au dessus, au lieu de lancer un worker lent au démarage et lourd, j'utilise juste le processus principal mais c'est donc le GPU qui attend le CPU.
   Je mettrais plus de workers uniquement si il nous avons énormement de données, des gros traitement CPU ou pas mal d'époques pour l'entrainement.
 
@@ -74,15 +74,15 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 ## Ce que montre nvidia-smi
   (Pourquoi le GPU est à ~5 % pendant l'extraction ? Quelle phase le met à 95 % ?)
   Pendant l'extraction, le GPU est seulement à 5% car c'est la periode où l'on utilise le CPU, on crée les batchs en faisant les traitements nécessaires pour ensuite les envoyer au GPU. Dans le cas actuel, seul un processus principal tourne avec num_workers=0. Le GPU passe donc son temps à attendre le CPU.
-  Pendant cette même extraction, la mémoire monte par paliers. La raison est que c'est la banque mémoire qui se remplit des vecteurs extraits des différentes images, et vu que ca se passe par batch, ca se fait par palier. Pendant cette phase, la banque mémoire est situé dans la VRAM (mémoire GPU). 
-  Le but est de créer un coreset qui représente au mieux ce qui est valide/correct donc il nous faut un sous ensemble de patchs qui sont le plus représentatif de l'ensemble des patchs sinon nous aurons des faux rejet. Pour pouvoir valider un patch potentiel, il faut savoir si il est déjà bien représenté ou non, il faut donc le comparer avec les patchs choisis dans le coreset en construction, si sa distance minimum parmi les patchs choisis est basse, c'est qu'il est déjà bien représenté. Pour éviter de refaire les calculs de distances avec un coreset qui ne cesse de grandir, l'algorithme met à jour la distance minimale avec le nouveau patch choisi, on ne refait donc pas toutes la matrice des distances [dist_min = min(ancienne dist_min, distance au nouveau patch)] . L'algorithme doit donc regarder tous les patchs potentiels et pour chacun d'entre eux, il doit regarder la distance minimale parmi les patchs choisis ensuite il sélectionne le patch potentiel avec la plus grande distance minimale et l'ajoute au coreset. C'est donc assez long et couteux. Parlons chiffre : si nous devons garder 10% du total, ca fait 21.4k patchs à choisir donc 21.4k itérations aussi; dans chacune des itérations, nous devons actualiser la distance minimale envers le coreset avec le nouveau patch, donc 214k calculs de distance; soit 21.4k itérations de 214k comparaisons soit plus de 4.5 milliard de comparaisons. 
+  Pendant cette même extraction, la mémoire monte par paliers. La raison est que c'est la banque mémoire qui se remplit des vecteurs extraits des différentes images, et vu que ça se passe par batch, ça se fait par palier. Pendant cette phase, la banque mémoire est situé dans la VRAM (mémoire GPU). 
+  Le but est de créer un coreset qui représente au mieux ce qui est valide/correct donc il nous faut un sous ensemble de patchs qui sont le plus représentatif de l'ensemble des patchs sinon nous aurons des faux rejet. Pour pouvoir valider un patch potentiel, il faut savoir si il est déjà bien représenté ou non, il faut donc le comparer avec les patchs choisis dans le coreset en construction, si sa distance minimum parmi les patchs choisis est basse, c'est qu'il est déjà bien représenté. Pour éviter de refaire les calculs de distances avec un coreset qui ne cesse de grandir, l'algorithme met à jour la distance minimale avec le nouveau patch choisi, on ne refait donc pas toutes la matrice des distances [dist_min = min(ancienne dist_min, distance au nouveau patch)] . L'algorithme doit donc regarder tous les patchs potentiels et pour chacun d'entre eux, il doit regarder la distance minimale parmi les patchs choisis ensuite il sélectionne le patch potentiel avec la plus grande distance minimale et l'ajoute au coreset. C'est donc assez long et couteux. Parlons chiffre : si nous devons garder 10% du total, ça fait 21.4k patchs à choisir donc 21.4k itérations aussi; dans chacune des itérations, nous devons actualiser la distance minimale envers le coreset avec le nouveau patch, donc 214k calculs de distance; soit 21.4k itérations de 214k comparaisons soit plus de 4.5 milliard de comparaisons. 
   Pendant la phase de coreset, vu que la banque mémoire est complète et en mémoire dans le GPU, les CPU ne sont plus utilisés. Le GPU tourne à 95%, car il effectue les 214k comparaisons à chaque itération.
 
 ## Le coreset coûte cher, et quadratiquement
   (bottle ~60 s, screw ~150 s alors qu'il n'y a que 1,5x plus d'images. Pourquoi ? Que se passe-t-il si je double les données ?)
   La formule f du nombre de comparaison en fonction de N, le nombre de patchs, est f(N) = r x N^2 (r est le ratio du coreset). 
   Partons du plus simple, si il y a 2x plus d'images, est ce qu'il y a 2x de comparaisons ? 
-  Regardons : f(2N) = r x (2N)^2 = r x 4N^2 = 4 x r x N^2; Ca ne double pas, ca quadruple, l'évolution est donc quadratique, càd 10x plus d'images implique que ce sera 100x plus lent.
+  Regardons : f(2N) = r x (2N)^2 = r x 4N^2 = 4 x r x N^2; Ca ne double pas, ça quadruple, l'évolution est donc quadratique, càd 10x plus d'images implique que ce sera 100x plus lent.
   Regardons bottle vs screw : 
   - 320 (img) x 1024 (patchs/img) = 327 680 patchs
   - 327k / 214k ~= 1.53, il y a donc environ 1.53x plus de patchs pour screw
@@ -569,7 +569,7 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
   (Que trace l'export ? Pourquoi exporter avec enable_normalization=False ? Que faire de pred_label ?)
   L'export trace ce que l'on appelle forward, càd le pre processing, le modèle puis le post processing. 
   La raison du `enable_normalization=False` est que les scores normalisés sont écrêtés dans [0, 1] : un gros défaut et un défaut moyen peuvent tous les deux valoir 1, également le seuil a été mis à 0.5, ce qui rend la notion de distance encore un peu plus compliqué. La raison principale est que le seuil est choisi sur un score brut, donc avec les scores entre 0 et 1, le modèle dirait que tout est sans anomalie.
-  `pred_label` utilise le seuil d'anomalib (avec les scores normalisés), donc ca nous est pas utile. 
+  `pred_label` utilise le seuil d'anomalib (avec les scores normalisés), donc ça nous est pas utile. 
 - La taille :
   (Ma prédiction, le calcul de la banque de mémoire, la taille réelle, d'où vient l'écart ?)
   327 680 vecteurs, 10% des vecteurs pour le coreset, 1536 float/vecteur, 4 o/float, 1 Mo = 1e6 o
@@ -616,10 +616,10 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
   (Biais ou bruit ? D'où viennent-ils probablement ? Pourquoi c'est acceptable ?)
   Le 0.12 est du bruit, il provient probablement du traitement GPU car avec le pré traitement nous avions noté une différence d'environ 1e-5 ce qui le met hors de cause.
   Tant que les résultats ne différent pas, c'est acceptable, je parle ici des décisions/détections.
-  Le problème serait qu'un score soit à 0.12 du seuil et avec le bruit, ca pourrait changer la décision.
+  Le problème serait qu'un score soit à 0.12 du seuil et avec le bruit, ça pourrait changer la décision.
 - Le piège resize :
   (Pourquoi des chiffres identiques au millionième étaient un signal ?)
-  C'était un signal, car ca impliquait qu'il n'y avait pas de modification, meme minime, car nous avons des scores qui sont plutôt précis donc ca se verait. Quand une modification ne change rien au chiffre près, vérifier d'abord qu'elle s'exécute vraiment.
+  C'était un signal, car ça impliquait qu'il n'y avait pas de modification, meme minime, car nous avons des scores qui sont plutôt précis donc ça se verait. Quand une modification ne change rien au chiffre près, vérifier d'abord qu'elle s'exécute vraiment.
 
 ## preprocess et IMAGE_SIZE
   (Pourquoi preprocess prend une image et pas un chemin ? Pourquoi dans inference.py ? Pourquoi 256 est une propriété du modèle et pas des images ?)
@@ -633,3 +633,119 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 - faut-il ranger les *_results.json de la semaine 1 ?
 - AnomalyModel devrait-il lire la taille d'entrée directement dans le .onnx ?
 - les 0.12 viennent-ils vraiment du TF32 ? (vérifiable en désactivant TF32 et en recalculant le cache.)
+
+
+
+
+
+# Séance 8 : 25 au 27 novembre 2026, benchmark de latence CPU
+
+## Mesurer une latence
+- Pourquoi la médiane et le p95 plutôt que la moyenne :
+  (Pourquoi le p95 compte-t-il plus que la moyenne pour une ligne de production ?)
+  Sur une ligne, chaque pièce a un délai à respecter, fixé par la cadence. Une moyenne correcte peut cacher quelques inférences très lentes, et ce sont elles qui font rater le délai. Le p95 dit : 95 % des pièces sont traitées en moins de X ms. La médiane, elle, ne bouge presque pas avec une valeur aberrante : dans mon test, 9 mesures autour de 100 ms et une à 2000 ms donnent une médiane de 100 ms, une moyenne de 290 ms et un p95 de 1146 ms.
+- La première inférence :
+  (Pourquoi la première inférence est-elle beaucoup plus lente que les suivantes ?)
+  Ce n'est pas le chargement du modèle, qui est fait avant, hors chronomètre. Au premier appel, la mémoire est allouée à la demande, les caches du CPU sont froids et le CPU n'a pas encore monté sa fréquence. D'où les 5 appels d'échauffement, non mesurés.
+- `time_runs` et `summarize_latency` :
+  (Que mesure chaque fonction ? Pourquoi chronométrer chaque appel séparément ?)
+  `time_runs` fait l'échauffement, puis chronomètre chaque appel avec `time.perf_counter()` et renvoie les durées en ms. Chronométrer la boucle entière et diviser donnerait une moyenne, et on perdrait la distribution, donc le p95. `summarize_latency` renvoie le p5, la médiane, le p95, le p99 et le nombre de mesures, et lève une `ValueError` sur une liste vide (`np.median([])` renvoie `nan` sans erreur).
+- Les pièges des tests :
+  (Quelles erreurs ai-je faites dans les tests ?)
+  - Une borne qui ne pouvait pas attraper son bug : l'échauffement dormait 200 ms et je vérifiais `max(times) < 300`. Un échauffement compté par erreur passait quand même. Passé à `< 100`.
+  - Des tests qui plantaient (`max()` sur une liste vide) avant d'arriver à leur assertion. Un test doit échouer sur son assert : j'ai ajouté `assert len(times) == 5` avant.
+  - `pytest.approx(89, 2)` : le deuxième argument est la tolérance relative, donc ±200 %, et le test acceptait presque tout. La vraie valeur était 89.2.
+  - Le p99 du deuxième test : position 0.99 × 9 = 8.91, il faut interpoler avec 0.91 et pas avec 0.99. Le test a attrapé l'erreur, qui était dans le test lui-même.
+- Combien de répétitions :
+  (Sur combien de valeurs repose le p99 ?)
+  Sur 100 mesures, le p95 dépend des 5 plus lentes et le p99 d'une seule. Avec 1000 mesures, deux passes donnent des p99 à 1~5 % près.
+
+## Mes prédictions
+  (Avant toute mesure. Comment prédire sans connaître les moteurs ?)
+  Je ne connaissais pas les moteurs. La méthode : partir de mon estimation (backbone 0.1 s, recherche 0.515 s), se demander quelle partie chaque moteur accélère, et appliquer Amdahl. Accélérer une partie qui pèse 16 % ne peut pas faire gagner beaucoup au total.
+
+  | # | Question | Prédiction | Mesure |
+  |---|---|---|---|
+  | 1 | PyTorch contre ORT | gain d'environ 1.02 (seul le coût de Python disparaît) | **1.47**, fausse |
+  | 2 | OpenVINO contre ORT | entre 1.0 et 1.17 (plafond si le backbone tombait à 0) | **1.26**, fausse |
+  | 3 | décodage + preprocess | 30 à 300 ms, soit 5 à 33 % | **54 ms**, 8 à 14 % selon le moteur : juste, mais fourchette large |
+  | 4 | threads | 8 ; 16 pareil ou plus lent | médiane pareille, queue plus lente : juste |
+
+## 8 ou 16 threads
+  (L'hyperthreading aide-t-il ?)
+  ORT, 1000 répétitions, deux passes dans l'ordre 8, 16, 16, 8 :
+
+  | Threads | p5 | Médiane | p95 | p99 |
+  |---|---|---|---|---|
+  | 8 | 453 / 451 | 472 / 467 | 500 / 493 | 517 / 511 |
+  | 16 | 408 / 410 | 480 / 474 | 597 / 609 | 674 / 696 |
+
+  La médiane est la même. Le meilleur cas est environ 10 % plus rapide à 16 threads, mais le p99 est 35 % plus lent, et la dispersion 4 fois plus grande. Deux threads sur un cœur partagent les mêmes unités de calcul, et dès qu'un processus Windows prend un cœur logique, tout le calcul attend. Je garde 8 threads : sur une ligne, le prévisible compte plus que le meilleur cas.
+- La dérive de la machine :
+  (Peut-on comparer des mesures prises à des moments différents ?)
+  Non. Avec le même code, la médiane à 8 threads est passée de 467 à 495 ms d'une série à l'autre (environ 6 %), à cause de la température, des programmes ouverts et de la fréquence du CPU. C'est du même ordre que les gains que je cherche à mesurer, donc les moteurs sont comparés dans la même exécution.
+
+## Les trois moteurs
+- ONNX Runtime :
+  (intra-op, inter-op, quelles sorties demander ?)
+  `intra_op_num_threads` est le nombre de threads à l'intérieur d'une opération : c'est celui qui compte. `inter_op_num_threads` vaut 1, car le graphe est une chaîne. Je demande les sorties par leur nom (`["pred_score", "anomaly_map"]`) : l'ordre de retour est celui de la demande, donc `outputs[0]` est toujours le score. C'est aussi ce que l'API calculera. La première fois, j'avais pris `outputs[2]` et affiché la carte au lieu du score.
+- OpenVINO :
+  (A-t-il vraiment utilisé les threads demandés ?)
+  J'ai demandé 16 threads, il en a utilisé 8 sans hyperthreading : en mode LATENCY, il se limite aux cœurs physiques. Je l'ai vérifié avec `compiled.get_property(...)`. Donc toutes mes comparaisons à `--threads 16` opposaient ORT à 16 threads et OpenVINO à 8. À 8 threads, les deux en utilisent bien 8. Gain d'OpenVINO sur ORT : 1.12 à 1.14 lors d'une session précédente ; 1.26 en mesure finale en médiane, mais environ 1.0 au p99. Test d'ordre : avec OpenVINO mesuré en premier, 416 contre 473 ms, donc le gain ne vient pas de l'ordre.
+- PyTorch :
+  (Pourquoi `model.to("cpu")` ? Pourquoi `eval()` ? Pourquoi `torch.inference_mode()` ? Que fait `torch.from_numpy` ?)
+  `to("cpu")`: Lightning remet le modèle sur CPU après fit, donc c'est une précaution. Avec un modèle sur GPU et une entrée sur CPU, PyTorch lève une erreur.
+  `eval()` change le comportement de certaines couches :
+   - BatchNorm utilise les statistiques fixes apprises à l'entraînement, au lieu de celles du batch courant. En mode train, avec un batch d'une seule image, la normalisation change et la sortie aussi (ici, anomalib met déjà le backbone en `eval()`).
+   - Dropout est désactivé (aucun dans ResNet, mais c'est la règle générale).
+   - Propre à anomalib : en mode train, `PatchcoreModel.forward` renvoie les embeddings qui servent à remplir la banque de mémoire, pas le score. Sans `eval()`, on n'aurait même pas eu de `pred_score`.
+  `torch.inference_mode()` modifie la façon dont fonctionne Pytorch, il coupe l'autograd : PyTorch ne garde plus les résultats intermédiaires ni le graphe nécessaires au `backward()`, on gagne donc de la mémoire et un peu de temps. L'extraction des features est déjà sous `no_grad` dans anomalib, donc le gain est sûrement faible. Le gain n'est pas mesuré ici.
+  `torch.from_numpy`, vu que torch a besoin d'un tensor, on est obligé de convertir l'entrée qui est une array numpy en tensor pytorch. Il est important de dire que la conversion ne crée aucune copie, les deux partagent le même espace mémoire, ça ne coûte donc rien.
+- Le score sur trois moteurs :
+  (Que dit le score de PyTorch sur CPU ?)
+  ORT 28.590092, OpenVINO 28.590109, PyTorch sur CPU 28.5902, mais le cache calculé sur GPU donne 28.5533. Les trois moteurs sur CPU sont d'accord : l'écart vient du GPU, pas de l'export ONNX. Ça va dans le sens du TF32, sans le prouver.
+- Le bug `openvivo` :
+  (Pourquoi c'était le pire bug possible pour un benchmark ?)
+  Une faute de frappe dans le `match` : `"openvino"` tombait dans `case _`, qui créait un runner ORT. `--engines openvino` aurait mesuré ORT sous le nom d'OpenVINO, sans erreur et avec des chiffres plausibles. Maintenant, `case _` lève une erreur au lieu de se rabattre en silence sur un autre moteur.
+
+## Le profilage : pourquoi PyTorch est 1.44 fois plus lent
+- Le découpage réel :
+  (Mon hypothèse 84 % recherche / 16 % backbone était-elle juste ?)
+  Dans PyTorch, la recherche prend 504 ms sur 665, soit 76 %. J'avais estimé 515 ms : presque exact. Le backbone pèse un peu plus que prévu.
+- La norme de la banque de mémoire :
+  (Que fait `pow` + `sum` sur `[32768, 1536]` ?)
+  La distance se calcule avec ‖x − y‖² = ‖x‖² + ‖y‖² − 2·x·y. ‖y‖² ne dépend que de la banque de mémoire, qui est figée après l'entraînement, donc c'est le même résultat pour toutes les images. PyTorch le recalcule pourtant à chaque appel, et même deux fois : une fois pour les 1024 patchs, une fois pour chercher les voisins du patch le plus anormal. Ça fait 82 ms par image. ORT n'a aucun `Pow` sur `[32768, 1536]` : il l'a calculé une seule fois à la création de la session (précalcul des constantes).
+- La matrice des distances :
+  (Limitée par le calcul ou par la mémoire ? ORT fusionne-t-il ?)
+  Chaque opération sur `[1024, 32768]` lit et écrit environ 268 Mo en environ 11 ms, soit environ 25 Go/s, le débit de la RAM. C'est donc la mémoire qui limite, pas le calcul. On pensait qu'ORT fusionnait ces opérations : c'est faux. Il a seulement intégré le × −2 au produit matriciel (`FusedMatMul`) et fait même le minimum en deux passes (`ReduceMin` + `ArgMin`). Sur cette partie, il est 20 ms plus lent que PyTorch. Hypothèse réfutée par le profileur.
+- Le backbone :
+  (Pourquoi les convolutions d'ORT sont-elles plus rapides ?)
+  PyTorch : environ 168 ms (convolutions 135, batch norm 7, additions résiduelles environ 13, le reste environ 13). ORT : environ 97 ms. En inférence, la batch norm a des paramètres fixes, ORT l'intègre dans les poids de la convolution (encore un précalcul de constantes), et il fusionne la convolution avec l'addition et la ReLU qui suivent.
+- Le bilan :
+
+  | Partie | Gain d'ORT |
+  |---|---|
+  | norme de la banque de mémoire | +82 ms |
+  | produits matriciels | +58 ms |
+  | opérations sur la matrice des distances | −20 ms |
+  | backbone | +70 ms |
+  | **total** | **environ 190 ms**, l'écart mesuré |
+
+  Ma prédiction 1 supposait que seul le coût de Python changeait. En fait, ORT gagne surtout en optimisant le graphe une fois pour toutes avant la première image. Ma première intuition (« ORT a un avantage sur le produit matriciel ») était en partie juste, mais je l'avais abandonnée faute de justification.
+
+## Le prétraitement
+  (Combien coûtent le décodage du PNG et le preprocess ? Quelle part du total ?)
+  Mesuré avec time_runs sur `preprocess(Image.open(...))` : médiane 54 ms, p99 69 ms. Le décodage a bien lieu dans la mesure, au `convert("RGB")`, car `Image.open` ne lit que l'en-tête. Ça fait 8 % du total avec PyTorch, 11 % avec ORT et 14 % avec OpenVINO : plus le moteur est rapide, plus le preprocess pèse. Le PNG est dans le cache de Windows, donc la lecture du disque n'est pas mesurée, mais sur une ligne l'image arrive de la caméra, sans fichier.
+
+## Résultats finaux
+  (Les trois moteurs dans la même exécution, 8 threads, 1000 répétitions. Tableau dans reports/latency.md.)
+  Deux passes dans l'ordre inverse : les médianes diffèrent de moins de 1 %, donc l'ordre ne joue pas. PyTorch 631 ms, ORT 428 ms, OpenVINO 339 ms en médiane. Gain contre PyTorch : 1.47 pour ORT et 1.86 pour OpenVINO. OpenVINO est le moins régulier (p95 / médiane = 1.28), mais il reste le plus rapide au p95. Au p99, ORT et OpenVINO gagnent chacun une passe. Je déploierais OpenVINO.
+  Tout était plus rapide que lors des sessions précédentes, avec moins de programmes ouverts, et le gain d'OpenVINO sur ORT est passé de 1.13 à 1.26 : je n'ai pas trouvé pourquoi.
+
+## Questions ouvertes
+- pourquoi le produit matriciel d'ORT (MLAS) est-il plus rapide que celui de PyTorch sur cette forme ?
+- anomalib recalcule ‖y‖² à chaque image : un précalcul dans le modèle ferait gagner 82 ms à PyTorch ;
+- les 0.04 d'écart entre GPU et CPU viennent-ils vraiment du TF32 ? (désactiver le TF32 et recalculer le cache.)
+- pourquoi le gain d'OpenVINO sur ORT varie-t-il entre 1.13 et 1.26 d'une session à l'autre ? (test contrôlé : un cœur occupé par `python -c "while True: pass"`)
+- optimiser le preprocess (cv2.resize sur les 3 canaux) sans changer le score ?
+- torch.compile : nécessite MSVC (cl.exe) sous Windows.
