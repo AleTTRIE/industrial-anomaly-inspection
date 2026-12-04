@@ -197,14 +197,20 @@ def main():
             case _:
                 raise ValueError(f"Unknown engine: {name}")
 
-    def benchmark(runner: Callable[[], object], engine):
-        outputs = runner()
-        print(f"{engine}:{outputs[0]}")
+    def benchmark(runner: Callable[[], object], label: str):
         times = time_runs(runner, n_warmup=args.n_warmup, n_runs=args.n_runs)
-        print(f"{engine}:", summarize_latency(times))
+        print(f"{label}:", summarize_latency(times))
 
+    print(f"Args: {vars(args)}")
+
+    benchmark(
+        lambda: preprocess(Image.open(args.image), size=IMAGE_SIZE),
+        "preprocess (decode + resize + normalize)",
+    )
     for engine in args.engines:
         runner = create_runner(engine)
+        outputs = runner()
+        print(f"{engine}:{outputs[0]}")
         benchmark(runner, engine)
 
 
