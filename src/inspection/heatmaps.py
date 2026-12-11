@@ -151,7 +151,7 @@ def main():
 
             axes[row_idx, 1].imshow(result["anomaly_map"], cmap="RdBu_r", norm=norm)
             axes[row_idx, 1].set_title("Anomaly Map")
-            axes[row_idx, 1].axis("off")                
+            axes[row_idx, 1].axis("off")
 
             if result["mask"] is not None:
                 axes[row_idx, 1].contour(result["mask"], levels=[127], colors="lime", linewidths=1)
