@@ -109,7 +109,34 @@ OpenVINO is the fastest at the median and at p95, but the least regular (p95 is 
 
 ## Limitations
 
-<!-- TODO: what fails and why (heatmaps of failure cases), what the benchmark does not say about a real line -->
+### What fails and why
+
+![Anomaly maps of selected TP, FP, FN and TN screw images](reports/heatmaps.png)
+
+A blue zone is lower than the threshold, a red zone is higher than the threshold and a white zone is at the threshold. The scale saturates beyond 35.3. The green contour shows where the anomalies are.
+
+How the images are chosen:
+- true positives: the median score of each defect type.
+- false positives: all 3 false positives.
+- false negatives: takes the 4 lowest scores.
+- true negatives: takes the 4 images the closest to the threshold.
+
+What we can see:
+
+- TP manipulated_front, scratch_head, scratch_neck, thread_top: the heat is in the right place so they are true positives for the right reason.
+- TP thread_side: the hottest point (34.5) is outside the contour, so the score does not come from the defect. But the defect itself peaks at 33.1, above the threshold, so the image would probably have been caught anyway. 
+- FN: every contour lies in a blue zone. The model reacts weakly: on 3 of the 4 images the map peaks on or near the defect, but no higher than on a good part. The FN ones have scores from 29.6 to 30.4, and 31.7 to 32.2 for TN. Lowering the threshold would mean less FN but also more FP. Those anomalies have a lower score than some good parts, it is an issue coming from the model, and not from the threshold.
+- FP (score 35.2): both hot spots are near the left edge, on the background, not on the screw. The false alarm comes from the background, so cropping or masking it is a lead.
+
+### What the benchmark does not say about a real line
+
+- **Defect rate.** The test set has 119 defects for 41 good parts (74% defects); a real line is closer to 1%. With the held-out results (recall 0.875, FRR 14.1%), 10,000 parts would give:
+  - about 12 missed defects out of 100;
+  - about 1,400 good parts rejected;
+  - about 1,480 rejects in total, of which only 5.9% (1 in 17) are real defects. Rejected parts would need a second check.
+- **Few good parts.** The test set has only 41 good screws, so one false alarm moves the false reject rate by 2.4 points. Across 20 splits it ranges from 0 to 28.6%: the 14.1% average is a rough estimate.
+- **Controlled conditions.** Lighting, camera and background barely change in MVTec, yet one false positive already comes from the background. Dust, vibration or a lighting change on a real line could cause more false alarms.
+- **Throughput.** OpenVINO plus preprocessing takes 393 ms, so at most about 2.5 parts per second on this CPU, without counting image capture, transfer and ejection. That is enough for a slow line, not for a fast one.
 
 ## Usage
 

@@ -164,7 +164,7 @@ def main():
 
             row_idx += 1
 
-    fig.savefig(REPORTS_DIR / "heatmaps.png", bbox_inches="tight")
+    fig.savefig(REPORTS_DIR / "heatmaps.png", bbox_inches="tight", dpi=80)
 
 
 if __name__ == "__main__":
