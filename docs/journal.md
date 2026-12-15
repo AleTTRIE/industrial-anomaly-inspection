@@ -789,3 +789,40 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 ## Questions ouvertes
 - les 43 défauts qui ne passent pas au-dessus de toutes les bonnes vis : quels types de défauts ? (les heatmaps vont aider)
 - la courbe varie-t-elle beaucoup avec la seed ? (une courbe par seed sur le même graphique)
+
+
+
+
+
+# Séance 10 : 7 au 14 décembre 2026, heatmaps et cas d'échec
+
+## Choisir les images
+- Pourquoi la médiane par type pour les TP, et les extrêmes pour les FN et les FP ?
+  Pour les TP, j'ai pris la médiane de chaque type plutôt que le meilleur score, car un meilleur score peut être très biaisé ou spécifique et n'est pas forcément représentatif de la performance du modèle. Pour les FN, FP et TN, je garde les extrêmes, car ils servent à comprendre les erreurs et la frontière.
+- Pourquoi la médiane basse plutôt que `np.median` ?
+  Prenons un exemple sans la médiane basse: le défaut d'un type a 4 TP, aux scores 15, 17, 20, 25. np.median renvoie 18.5. C'est un problème, car ça ne correspond à aucune des images de la figure (15, 17, 20, ou 25), il faut une vraie image pour afficher sa carte et son masque, pas seulement un score. La raison de ce problème est qu'il y a un nombre pair d'image, donc il n'y a pas une médiane directement, donc on doit prendre les deux valeurs au centre, et la médiane sera la moyenne de ces deux valeurs. C'est pour cela que l'on prend plutot la médiane basse, car cela correspond à une image.
+
+## L'échelle de couleurs
+- Pourquoi une échelle commune à toutes les cartes ?
+  Avec une échelle par image, le rouge voudrait dire « le maximum de cette image » et non « anormal ». Une bonne pièce a toujours un maximum, donc elle aurait toujours une tache rouge, et on ne pourrait plus comparer les images entre elles. Avec une échelle commune, une même couleur veut dire la même valeur partout.
+- Pourquoi la centrer sur le seuil, avec une marge relative plutôt que fixe ?
+  J'ai plafonné l'échelle en me basant sur le seuil plutôt que sur un percentile. Le seuil est fixe et a un sens (c'est la décision), alors qu'un percentile change selon les images affichées. Une marge fixe serait dangereuse : elle aurait plus ou moins de sens selon la catégorie et son seuil. La marge est donc une fraction de l'écart entre le seuil et le minimum des cartes : vmax = seuil + 0.15 × (seuil − vmin).
+- Pourquoi le pic de la carte est-il plus bas que le score ?
+  Pour chaque patch, on prend la distance au patch le plus proche de la banque mémoire. Le score de l'image est le maximum de ces distances, calculé avant le flou. La carte, elle, passe ensuite par un flou gaussien, qui moyenne le pic avec ses voisins plus bas : son maximum est donc 1 à 2 points sous le score.
+
+## Regarder ne suffit pas
+- Qu'est-ce qu'on croyait voir sur thread_side et sur les FN ?
+  En regardant simplement la figure, on se disait que thread_side était bon pour la mauvaise raison, car un point chaud était clairement visible au mauvais endroit, et que le modèle ne réagissait pas du tout sur les FN.
+- Qu'est-ce que la mesure dans le masque a montré ?
+  En mesurant le maximum de la carte à l'intérieur du masque : sur thread_side, il y avait aussi un point chaud au niveau du contour (33.1, au-dessus du seuil de 32.20), donc le modèle détectait bien l'anomalie, pour une bonne raison. Sur 3 FN sur 4, le pic de la carte est sur le défaut ou juste à côté : le modèle réagit, mais pas plus fort que sur une bonne pièce. Règle : une lecture à l'œil est une hypothèse, je la mesure avant de l'écrire.
+
+## Ce que ça donnerait sur une vraie ligne
+- Sur 10 000 pièces : défauts ratés, bonnes pièces rejetées, part de vrais défauts parmi les rejets ?
+  Le test contient 119 défauts et 41 bonnes pièces, soit 74 % de défauts, alors qu'en production c'est plutôt 1 %. Sur 10 000 pièces avec nos mesures (recall 0.875, FRR 14.1 %) : environ 12 défauts ratés, environ 1 396 faux rejets, et environ 1 484 rejets dont seulement 5.9 % sont de vrais défauts.
+- On me dit « 14 % de faux rejets, monte le seuil » : qu'est-ce que je réponds ?
+  Monter le seuil ferait baisser le taux de faux rejets, mais augmenterait le nombre de défauts ratés. Le seuil actuel vient d'un choix de coûts : un défaut raté coûte 100 fois plus qu'un faux rejet, avec 1 % de défauts. Si un défaut raté coûte en réalité moins cher que ça, alors oui, il faut monter le seuil. Sinon, je proposerais plutôt un second contrôle des pièces rejetées, ou d'améliorer le modèle, par exemple sur le fond, qui cause au moins un faux positif.
+
+## Questions ouvertes
+- Recadrer ou masquer le fond réduit-il les faux positifs ?
+- Le point chaud au centre de thread_side, hors défaut : faudrait-il plus de bonnes vis de ce genre dans la banque mémoire ?
+- Quels types de défauts sont dans les 17 FN ? (compter par type dans le cache des scores)
