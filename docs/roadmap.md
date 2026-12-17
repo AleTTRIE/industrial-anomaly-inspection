@@ -20,6 +20,11 @@
 - [ ] Docker image tested locally (`docker compose up`)
 - [ ] Deploy to Cloud Run, live demo link in the README
 
+## C++ inference (asked for by defence/embedded offers, e.g. Thales Elancourt)
+- [ ] Run the exported ONNX model through the ONNX Runtime **C++** API: CMake build, same anomaly score as the Python path (tolerance documented)
+- [ ] Add its CPU latency to `reports/latency.md`, next to PyTorch / ONNX Runtime Python / OpenVINO
+- [ ] Short README section on why C++ for inference (no GIL, explicit memory, no Python runtime to ship)
+
 ## Later (only if offers ask for it)
 - [ ] CD on tags from GitHub Actions
 - [ ] MLflow experiment tracking
