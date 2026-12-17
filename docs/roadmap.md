@@ -12,7 +12,7 @@
 - [x] Recall vs false-reject-rate curve, cost-based threshold, sensitivity to cost_fn/cost_fp
 - [x] Latency benchmark: PyTorch vs ONNX Runtime vs OpenVINO (median, p95, CPU model)
 - [x] Heatmap figures: good detections and failure cases
-- [ ] Put the GitHub link back on the CV once the README is clean
+- [x] Put the GitHub link back on the CV once the README is clean
 
 ## Week 3: serving
 - [ ] Export the best model to ONNX, check output names, fix `inference.py` TODOs
