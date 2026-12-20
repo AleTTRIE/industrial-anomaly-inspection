@@ -8,7 +8,7 @@ The focus is not on chasing state-of-the-art AUROC (most methods are above 98% o
 
 - **a decision threshold justified by costs**: a missed defect costs more than a false reject,
 - **CPU latency** compatible with a line rate,
-- **a deployable service**: Dockerized API, deployed on Google Cloud Run.
+- **a deployable service**: Dockerized API (Google Cloud Run deployment planned).
 
 > Status: work in progress. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -87,6 +87,7 @@ PatchCore on screw, seed 42, `cost_fp = 1`. Mean (min–max) on the test halves 
 To reproduce (scores are cached in `results/scores/` after the first run, which trains the model):
 ```powershell
 python -m inspection.evaluate --model patchcore --category screw --cost-fn 100 --defect-rate 0.01
+```
 The summary over the splits goes to reports/, the final threshold to models/threshold.json.
 
 Recall vs false-reject rate for PatchCore on screw (seed 42), one point per threshold. This is the ROC curve: its area (0.9617) equals the image AUROC.
