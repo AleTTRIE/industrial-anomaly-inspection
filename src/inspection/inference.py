@@ -1,29 +1,6 @@
-"""ONNX Runtime inference, used by the API. No PyTorch dependency.
+"""ONNX Runtime inference, used by the API. No PyTorch dependency."""
 
-À ÉCRIRE (semaine 3). Consignes :
-
-L'API (api.py) attend une classe AnomalyModel avec :
-- un constructeur AnomalyModel(model_path) qui charge le fichier .onnx ;
-- une méthode predict(image: PIL.Image) -> tuple[float, np.ndarray | None]
-  qui renvoie (score d'anomalie de l'image, carte d'anomalie ou None).
-
-Étapes à coder :
-1. Charger le modèle avec onnxruntime.InferenceSession, sur CPU.
-2. Afficher les noms des entrées et sorties du modèle exporté : c'est là que tu
-   sauras où se trouvent le score et la carte d'anomalie.
-3. Préparer l'image comme pendant l'entraînement (taille, format des canaux,
-   normalisation), sous forme de tableau numpy de forme (1, 3, H, W).
-4. Lancer l'inférence et extraire score + carte.
-
-Piège : vérifie si le modèle exporté par anomalib contient déjà le
-redimensionnement et la normalisation. Si oui et que tu normalises aussi ici,
-les scores seront faux sans aucun message d'erreur. Teste en comparant tes scores
-ONNX avec ceux d'anomalib sur quelques images.
-
-Questions à pouvoir expliquer ensuite :
-- Pourquoi servir le modèle avec ONNX Runtime plutôt qu'avec PyTorch ?
-- Que se passe-t-il si l'image envoyée à l'API n'a pas la même taille ?
-"""
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -48,3 +25,44 @@ def preprocess(image: Image.Image, size=None) -> np.ndarray:
     array = np.transpose(array, (2, 0, 1))
     array = np.expand_dims(array, axis=0)
     return array
+
+
+class AnomalyModel:
+    """
+    Loads the exported ONNX model once and predicts on PIL images.
+    Using ONNX Runtime, so no PyTorch dependency is needed for inference.
+    """
+
+    def __init__(self, model_path: str | Path, n_threads: int | None = None):
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        if n_threads is not None:
+            options.intra_op_num_threads = n_threads
+
+        self.session = ort.InferenceSession(model_path, options, providers=["CPUExecutionProvider"])
+        self.input_name = self.session.get_inputs()[0].name
+        _, _, height, width = self.session.get_inputs()[0].shape
+        self.input_size = (width, height)  # PIL's resize expects (W, H), ONNX gives (H, W)
+        self.output_names = ["pred_score", "anomaly_map"]
+
+    def predict(self, image: Image.Image) -> tuple[float, np.ndarray]:
+        """
+        Predict anomaly score and map for a single image.
+        Input:
+            image: PIL.Image, RGB or grayscale, any size.
+        Output:
+            score: float, raw anomaly score (not a probability).
+            anomaly_map: np.ndarray of shape (H, W)
+        """
+        # Preprocess the image
+        input_array = preprocess(image, size=self.input_size)
+
+        # Run inference
+        outputs = self.session.run(self.output_names, {self.input_name: input_array})
+
+        # Extract score and anomaly map
+        score = float(outputs[0][0])
+        anomaly_map = outputs[1][0][0]
+
+        return score, anomaly_map
