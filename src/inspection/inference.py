@@ -30,7 +30,10 @@ def preprocess(image: Image.Image, size=None) -> np.ndarray:
 class AnomalyModel:
     """
     Loads the exported ONNX model once and predicts on PIL images.
-    Using ONNX Runtime, so no PyTorch dependency is needed for inference.
+    Using ONNX Runtime, so no PyTorch dependency is needed for inference
+    (the Docker image does not ship PyTorch).
+    Also ONNX Runtime is faster than PyTorch for inference on CPU by 1.47x
+    (median, 8 threads, reports/latency.md).
     """
 
     def __init__(self, model_path: str | Path, n_threads: int | None = None):
