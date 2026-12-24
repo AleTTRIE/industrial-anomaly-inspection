@@ -826,3 +826,79 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 - Recadrer ou masquer le fond réduit-il les faux positifs ?
 - Le point chaud au centre de thread_side, hors défaut : faudrait-il plus de bonnes vis de ce genre dans la banque mémoire ?
 - Quels types de défauts sont dans les 17 FN ? (compter par type dans le cache des scores)
+
+
+
+
+
+# Séance 11 : 15 au 23 décembre 2026, AnomalyModel et inférence dans l'API
+
+## Ce que fait AnomalyModel
+- Le contrat :
+  (Qu'attend l'API ?)
+  `AnomalyModel(model_path)` charge le `.onnx` une seule fois. `predict(image: PIL.Image)` renvoie `(score, carte)` : le score brut (pas une probabilité, on le compare au seuil de `threshold.json`) et la carte d'anomalie de forme (256, 256). L'inférence passe par ONNX Runtime sur CPU, sans PyTorch : l'image Docker ne l'embarque pas, et ORT est 1.47 fois plus rapide que PyTorch sur CPU (médiane, 8 threads, reports/latency.md).
+- Pourquoi ne pas utiliser `pred_label` :
+  (Le modèle sort déjà un OK/KO, pourquoi l'ignorer ?)
+  `pred_label` utilise le seuil d'anomalib. Ce seuil a fuité, puisqu'il a été choisi sur le jeu de test (`val_split_mode=same_as_test`, séance 2), et il maximise le F1 sans tenir compte des coûts. Mon seuil (32.20) vient de mon choix de coûts : 100 contre 1, avec 1 % de défauts. Une seule source de décision : le score brut comparé à `threshold.json`.
+- La taille d'entrée :
+  (`IMAGE_SIZE` ou la forme lue dans le `.onnx` ?)
+  Je lis `session.get_inputs()[0].shape` : comme ça, on sait que la taille vient du modèle. La banque mémoire a été construite à cette échelle, alors que `IMAGE_SIZE` est une copie qui peut diverger si je réentraîne à une autre taille ou si `MODEL_PATH` pointe vers un autre `.onnx`. Piège : ONNX donne `(H, W)`, alors que `PIL.resize` attend `(W, H)`. Sur screw, H = W = 256, donc aucun test ne verrait l'inversion. Je dépaquette les deux valeurs et je les remets dans le bon ordre, avec un commentaire.
+- Le nombre de threads :
+  (Faut-il garder 8 threads en dur ?)
+  Non, car c'était spécifique à ma machine. Sur Cloud Run, le conteneur aura peut-être 1 ou 2 vCPU. `n_threads: int | None = None` : avec `None`, ORT choisit, sinon on le fixe au déploiement. Piège en conteneur : ORT peut voir tous les cœurs de l'hôte et lancer trop de threads.
+- Une image d'une autre taille :
+  (Que se passe-t-il si l'image envoyée à l'API n'a pas la même taille ?)
+  Une image envoyé qui n'est pas de la même taille passe par un resize dans le preprocessing (qui prend la taille de l'input du modèle), donc peu importe la taille l'entrée, le prétraitement fera un resize et adaptera l'image. Mais c'est aussi un problème car pour une forme différente, l'image s'étire, les patchs qui seront donc généré seront nécessairement différents que ceux de la banque mémoire, donc des scores pas fiables, probablement trop hauts.
+
+## Les tests
+- La tolérance :
+  (Pourquoi `abs=1e-3`, et pas l'égalité exacte ni 1e-6 ?)
+  Même moteur et même nombre de threads : le score est identique au dernier chiffre. Mais avec un autre ORT, un autre CPU ou d'autres threads, l'ordre des additions change, et le bruit est de l'ordre de 1e-5 (ORT 28.590092 contre OpenVINO 28.590109). La tolérance doit être au-dessus, sinon le test échoue sans bug. Elle doit aussi être bien en dessous des vrais bugs de la séance 7 : redimensionnement en uint8 (+2.2) et absence d'antialiasing (+8.6). 1e-3 sépare les deux.
+- Pourquoi `float` et pas `np.float32` :
+  (Pourquoi vérifier que le score est un `float` Python ?)
+  La raison de pourquoi l'on veut float (de python) et pas de numpy, c'est tout simplement car JSON ne sait que traiter (sérialiser) les types Python de base donc lui passer du numpy causerait directement une erreur.
+- La fixture :
+  (Pourquoi `@pytest.fixture(scope="module")` plutôt qu'un modèle créé en haut du fichier ?)
+  Un modèle en haut du fichier serait chargé (301 Mo) dès la collecte, même si aucun test d'inférence n'est sélectionné, et une erreur de chargement deviendrait une erreur de collecte. La fixture est appelée la première fois qu'un test la demande, par le nom de son paramètre, puis partagée par tous les tests du fichier. Mon erreur : j'avais oublié le paramètre `model` dans les tests. Python a alors trouvé la fonction fixture elle-même : `'FixtureFunctionDefinition' object has no attribute 'predict'`.
+- Le test en niveaux de gris qui ne testait rien :
+  (Pourquoi mon premier test « grayscale » ne servait à rien ?)
+  Les images de screw sont déjà en niveaux de gris (mode `L`). `.convert("L")` ne changeait rien, et le test était une copie du premier : c'est le premier test qui couvre déjà le cas gris. Le cas jamais testé, c'était une image RGB. Le nouveau test convertit en RGB : trois canaux identiques, donc le même score attendu.
+
+## L'API en vrai
+- Mes prédictions :
+  | Grandeur | Prédiction | Mesure |
+  |---|---|---|
+  | score | ~28.59 | 28.590091, identique au test : juste |
+  | décision | « 0 » | `"OK"` (28.59 < 32.20) : bonne idée, mauvais format, l'API renvoie `"OK"`/`"KO"` |
+  | latence | ~450 ms | 547 à 610 ms sur 4 requêtes : trop bas |
+- Ce que mesure `latency_ms` :
+  (Que contient le chronomètre de `api.py` ?)
+  Seulement `predict` : décodage PNG (`Image.open` est paresseux, le décodage a lieu au `convert` de `preprocess`), prétraitement et ORT. Ni l'upload, ni HTTP, ni le JSON : `latency_ms` ne peut donc pas mesurer le coût du serveur. Pour le trajet complet, il faudrait `curl.exe -w "%{time_total}"`.
+- Le premier appel :
+  (Pourquoi la 1ʳᵉ requête n'était-elle pas plus lente ?)
+  La 1er requete n'est pas plus lente, car le chargement du modèle est fait à part, il n'est donc pas pris en compte dans le chronomètre.
+  Le premier client attend le chargement et la création de la session, et latency_ms le cache. En production, on charge le modèle au démarrage du serveur et on fait une inférence de warmup avant d'accepter les requêtes.
+
+## L'enquête sur les +100 ms
+- Les hypothèses :
+  (Pourquoi 600 ms au lieu des 480 attendues ?)
+  Trois hypothèses : les threads (`None` contre 8 dans le benchmark), la charge de la machine, le serveur (route `async` dans uvicorn). Ma prédiction : ni les threads ni le serveur, environ 560 ms pour les deux réglages de threads.
+- Le test qui tranche :
+  (Comment séparer les hypothèses ?)
+  `notebooks/api_latency.py` chronomètre `predict` sans HTTP, avec l'image en mémoire comme dans l'API (`io.BytesIO`), le modèle chargé une seule fois, 5 passages de warmup et 100 mesures, dans les deux ordres. Tout est mesuré le même jour (23/12) :
+  | Mesure | Médiane |
+  |---|---|
+  | `predict`, threads par défaut | 545.0 / 543.6 ms |
+  | `predict`, 8 threads | 548.8 / 538.1 ms |
+  | benchmark : ORT 463.4 + prétraitement 63.3 | 526.7 ms |
+  | API, 30 requêtes (`latency_ms`) | 531.0 ms (515 à 558, un pic à 623) |
+- La conclusion :
+  (D'où venait l'écart ?)
+  Les threads ne changent rien : 4 à 6 ms d'écart, et le sens s'inverse avec l'ordre. L'API ne coûte rien de plus que `predict`. L'écart venait de la référence : 480 ms était le meilleur jour du benchmark (ORT 428 ms), alors qu'ORT valait entre 465 et 473 ms les autres jours. Ma machine varie d'environ 8 % d'un jour à l'autre, et 4 requêtes ne suffisent pas. Ma prédiction était juste. Règle : je ne compare que des mesures prises dans la même session.
+
+## Questions ouvertes
+- Que coûte le serveur (upload, HTTP, JSON) ? Mesurer avec `curl.exe -w "%{time_total}"`.
+- D'où viennent les ~17 ms entre `predict` (544) et la somme du benchmark (527) ? Hypothèse : de nouveaux tableaux alloués à chaque appel.
+- Sur Cloud Run, avec 1 ou 2 vCPU, quelle latence ? Combien de threads ORT voit-il ?
+- Charger le modèle au démarrage de l'API (et faire une inférence de warmup) plutôt qu'à la première requête ?
+- Refuser les images non carrées (erreur 400) ?
