@@ -848,7 +848,7 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
   Non, car c'était spécifique à ma machine. Sur Cloud Run, le conteneur aura peut-être 1 ou 2 vCPU. `n_threads: int | None = None` : avec `None`, ORT choisit, sinon on le fixe au déploiement. Piège en conteneur : ORT peut voir tous les cœurs de l'hôte et lancer trop de threads.
 - Une image d'une autre taille :
   (Que se passe-t-il si l'image envoyée à l'API n'a pas la même taille ?)
-  Une image envoyé qui n'est pas de la même taille passe par un resize dans le preprocessing (qui prend la taille de l'input du modèle), donc peu importe la taille l'entrée, le prétraitement fera un resize et adaptera l'image. Mais c'est aussi un problème car pour une forme différente, l'image s'étire, les patchs qui seront donc généré seront nécessairement différents que ceux de la banque mémoire, donc des scores pas fiables, probablement trop hauts.
+  Une image envoyée qui n'est pas de la même taille passe par un resize dans le preprocessing (qui prend la taille de l'input du modèle), donc peu importe la taille de l'entrée, le prétraitement fera un resize et adaptera l'image. Mais c'est aussi un problème car pour une forme différente, l'image s'étire, les patchs qui seront donc généré seront nécessairement différents que ceux de la banque mémoire, donc des scores pas fiables, probablement trop hauts.
 
 ## Les tests
 - La tolérance :
@@ -877,7 +877,7 @@ La solution : .gitattributes avec * text=auto eol=lf. La règle est écrite dans
 - Le premier appel :
   (Pourquoi la 1ʳᵉ requête n'était-elle pas plus lente ?)
   La 1er requete n'est pas plus lente, car le chargement du modèle est fait à part, il n'est donc pas pris en compte dans le chronomètre.
-  Le premier client attend le chargement et la création de la session, et latency_ms le cache. En production, on charge le modèle au démarrage du serveur et on fait une inférence de warmup avant d'accepter les requêtes.
+  Le premier client attend le chargement et la création de la session, et `latency_ms` le cache. En production, on charge le modèle au démarrage du serveur et on fait une inférence de warmup avant d'accepter les requêtes.
 
 ## L'enquête sur les +100 ms
 - Les hypothèses :
